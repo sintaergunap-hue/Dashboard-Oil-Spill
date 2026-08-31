@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IBEQ | Oil Spill Monitoring Dashboard</title>
+
+  <!-- Leaflet CSS & JS -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #07131e;
+      --panel: #0b1a26;
+      --panel-border: rgba(47, 214, 232, 0.2);
+      --cyan: #2fd6e8;
+      --orange: #f2994a;
+      --yellow: #e8c547;
+      --red: #ef5b5b;
+      --green: #4fd1a5;
+      --text: #eaf2f6;
+      --muted: #6b8698;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', Arial, sans-serif;
+    }
+
+    /* HEADER */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 24px;
+      background: #050e15;
+      border-bottom: 1px solid var(--panel-border);
+    }
+    .brand-title { font-size: 18px; font-weight: bold; color: #ffffff; letter-spacing: 0.5px; }
+    .brand-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    /* FILTERS BAR */
+    .filter-bar {
+      display: flex;
+      gap: 15px;
+      padding: 12px 24px;
+      background: #071420;
+      border-bottom: 1px solid var(--panel-border);
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+    .filter-group { display: flex; flex-direction: column; gap: 4px; }
+    .filter-label { font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: bold; }
+    .filter-select, .filter-input { 
+      background: #091c2a; 
+      color: var(--text); 
+      border: 1px solid var(--panel-border); 
+      border-radius: 6px; 
+      padding: 6px 12px; 
+      font-size: 12px; 
+      outline: none; 
+      min-width: 150px;
+    }
+    .btn-reset { 
+      margin-left: auto; 
+      background: transparent; 
+      color: var(--cyan); 
+      border: 1px solid var(--cyan); 
+      border-radius: 6px; 
+      padding: 6px 16px; 
+      font-size: 11px; 
+      cursor: pointer; 
+      font-weight: bold;
+    }
+
+    .dashboard-container { padding: 20px; display: flex; flex-direction: column; gap: 20px; }
+    
+    /* KPI CARDS (3 COLUMNS) */
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .kpi-card { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 8px; padding: 16px; position: relative; display: flex; justify-content: space-between; align-items: center; }
+    .kpi-title { font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: bold; letter-spacing: 0.5px; }
+    .kpi-value { font-size: 26px; font-weight: bold; margin-top: 6px; color: var(--cyan); }
+    .kpi-sub { font-size: 10px; color: var(--muted); margin-top: 2px; }
+    .kpi-icon-wrap { width: 44px; height: 44px; opacity: 0.35; display: flex; align-items: center; justify-content: center; }
+
+    /* MAIN GRID: TABLE + MAP */
+    .main-grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+    .panel { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px; position: relative; }
+    .panel-header { font-size: 13px; font-weight: bold; color: #ffffff; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+    
+    /* INCIDENT LIST TABLE */
+    .table-container { overflow-y: auto; max-height: 400px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th { text-align: left; color: var(--muted); padding: 8px; border-bottom: 1px solid var(--panel-border); }
+    td { padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,0.03); cursor: pointer; }
+    tr:hover { background: rgba(47, 214, 232, 0.08); }
+    
+    /* STATUS BADGES */
+    .badge { padding: 3px 8px; border-radius: 12px; font-size: 9px; font-weight: bold; text-transform: uppercase; display: inline-block; }
+    .badge-aktif { background: rgba(239, 91, 91, 0.2); color: var(--red); border: 1px solid var(--red); }
+    .badge-pemulihan { background: rgba(232, 197, 71, 0.2); color: var(--yellow); border: 1px solid var(--yellow); }
+    .badge-selesai { background: rgba(47, 214, 232, 0.2); color: var(--cyan); border: 1px solid var(--cyan); }
+
+    /* MAP PANEL & LEGENDA OVERLAY */
+    .map-wrapper { position: relative; width: 100%; height: 460px; }
+    #mainMap, #detailMap { height: 100%; width: 100%; border-radius: 6px; }
+
+    .map-legend {
+      position: absolute;
+      bottom: 15px;
+      left: 15px;
+      z-index: 1000;
+      background: rgba(7, 19, 30, 0.88);
+      backdrop-filter: blur(4px);
+      border: 1px solid var(--panel-border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 10.5px;
+      color: var(--text);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .legend-title { font-weight: bold; font-size: 11px; color: #ffffff; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px; margin-bottom: 2px; }
+    .legend-section { display: flex; flex-direction: column; gap: 4px; }
+    .legend-item { display: flex; align-items: center; gap: 8px; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .legend-box { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+
+    /* ANALYTICS GRID */
+    .analytics-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .chart-container { height: 210px; position: relative; }
+
+    /* BOTTOM ANALYTICS */
+    .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+    /* PROGRESS BAR STYLING DENGAN IKON SVG */
+    .progress-item { margin-bottom: 14px; }
+    .progress-info { display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 6px; }
+    .progress-label-wrap { display: flex; align-items: center; gap: 6px; }
+    .progress-bar-bg { background: #081521; height: 8px; border-radius: 4px; overflow: hidden; }
+    .progress-bar-fill { height: 100%; border-radius: 4px; }
+
+    /* DRILL THROUGH VIEW */
+    #detailView { display: none; padding: 20px; flex-direction: column; gap: 16px; }
+    .detail-grid { display: grid; grid-template-columns: 460px 1fr; gap: 16px; }
+    .detail-info-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; background: #081622; padding: 12px; border-radius: 6px; border: 1px solid var(--panel-border); margin-bottom: 10px; }
+    .detail-info-block { font-size: 11px; }
+    .detail-info-block label { display: block; color: var(--muted); font-size: 10px; margin-bottom: 3px; }
+    .detail-info-block value { font-weight: bold; color: var(--text); }
+
+    /* CARDS EKOSISTEM TERDAMPAK DENGAN IKON ICONIC */
+    .eco-cards-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+    .eco-card { background: #071521; border: 1px solid var(--panel-border); border-radius: 6px; padding: 12px 8px; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    .eco-card-icon { width: 32px; height: 32px; margin-bottom: 6px; display: flex; align-items: center; justify-content: center; }
+    .eco-card-icon svg { width: 100%; height: 100%; }
+    .eco-card-title { font-size: 11px; font-weight: bold; margin-bottom: 2px; color: var(--text); }
+    .eco-card-status { font-size: 9.5px; font-weight: bold; margin-bottom: 6px; }
+    .status-red { color: var(--red); }
+    .status-green { color: var(--green); }
+    .eco-card-val-label { font-size: 9px; color: var(--muted); }
+    .eco-card-val { font-size: 11px; font-weight: bold; color: var(--text); margin-top: 2px; }
+
+    .mitigation-chip { display: inline-flex; align-items: center; gap: 5px; background: #081724; border: 1px solid var(--panel-border); padding: 6px 10px; border-radius: 6px; font-size: 10px; margin-right: 6px; margin-top: 6px; color: var(--cyan); }
+    .btn-back { background: var(--panel); border: 1px solid var(--panel-border); color: var(--text); padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: bold; }
+
+    /* HEADER DRILL THROUGH DENGAN BADGE STATUS LOKASI */
+    .detail-header-wrap { display: flex; align-items: center; gap: 10px; margin-top: 6px; margin-bottom: 4px; }
+    .detail-location-title { font-size: 20px; font-weight: bold; color: #ffffff; }
+
+    /* MARKER STYLING */
+    .pulse-marker { width: 14px; height: 14px; border-radius: 50%; border: 2px solid white; animation: pulse 1.5s infinite; }
+    .marker-aktif { background: var(--red); box-shadow: 0 0 10px var(--red); }
+    .marker-pemulihan { background: var(--yellow); box-shadow: 0 0 10px var(--yellow); }
+    .marker-selesai { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+
+    .detail-dot-marker {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--yellow);
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 8px rgba(232, 197, 71, 0.8);
+    }
+
+    @keyframes pulse { 
+      0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.7); } 
+      70% { box-shadow: 0 0 0 12px rgba(255, 255, 255, 0); } 
+      100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); } 
+    }
+
+    .empty-state { padding: 30px 10px; text-align: center; color: var(--muted); font-size: 12px; }
+    #loading { position: fixed; inset: 0; background: var(--bg); z-index: 9999; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; }
+  </style>
+</head>
+<body>
+
+  <div id="loading">
+    <div style="color: var(--muted); font-size: 14px;">Memuat Master Data Oil Spill Monitoring...</div>
+  </div>
+
+  <header class="header">
+    <div>
+      <div class="brand-title">IBEQ Oil Spill Monitoring</div>
+      <div class="brand-sub">Visualisasi, analisis, dan pemantauan kejadian tumpahan minyak di perairan Indonesia</div>
+    </div>
+  </header>
+
+  <div id="mainView">
+    <div class="filter-bar">
+      <div class="filter-group">
+        <span class="filter-label">Tahun</span>
+        <select class="filter-select" id="filterTahun" onchange="applyFilters()">
+          <option value="Semua">Semua</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <span class="filter-label">Cari Provinsi</span>
+        <input type="text" class="filter-input" id="searchProvinsi" placeholder="Ketik nama provinsi..." oninput="filterProvinsiDropdown()">
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">Pilih Provinsi</span>
+        <select class="filter-select" id="filterProvinsi" onchange="applyFilters()">
+          <option value="Semua">Semua Provinsi (38)</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <span class="filter-label">Penyebab</span>
+        <select class="filter-select" id="filterPenyebab" onchange="applyFilters()">
+          <option value="Semua">Semua</option>
+        </select>
+      </div>
+
+      <button class="btn-reset" onclick="resetFilters()">🔄 Reset Filter</button>
+    </div>
+
+    <div class="dashboard-container">
+      <!-- KPI CARDS (3 COLUMNS) -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div>
+            <div class="kpi-title">TOTAL INCIDENTS</div>
+            <div class="kpi-value" id="kpiIncidents">0</div>
+            <div class="kpi-sub">Kejadian</div>
+          </div>
+          <div class="kpi-icon-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#2fd6e8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div>
+            <div class="kpi-title">TOTAL SPILL VOLUME</div>
+            <div class="kpi-value" id="kpiVolume" style="color: var(--cyan);">0 m³</div>
+            <div class="kpi-sub">Volume tumpahan</div>
+          </div>
+          <div class="kpi-icon-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#2fd6e8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <ellipse cx="12" cy="5" rx="8" ry="3"/>
+              <path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/>
+              <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div>
+            <div class="kpi-title">TOTAL POLLUTED AREA</div>
+            <div class="kpi-value" id="kpiArea" style="color: var(--cyan);">0 Ha</div>
+            <div class="kpi-sub">Luas area tercemar</div>
+          </div>
+          <div class="kpi-icon-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#2fd6e8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2"/>
+              <path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+              <path d="M21 17v2a2 2 0 0 1-2 2h-2"/>
+              <path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+              <rect x="7" y="7" width="10" height="10" rx="1"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="main-grid">
+        <div class="panel">
+          <div class="panel-header">Daftar Oil Spill</div>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Lokasi</th>
+                  <th>Tanggal</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="incidentTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">Peta Sebaran Oil Spill — Indonesia</div>
+          <div class="map-wrapper">
+            <div id="mainMap"></div>
+            <!-- LEGENDA PETA UTAMA -->
+            <div class="map-legend">
+              <div class="legend-title">Legenda Peta</div>
+              <div class="legend-section">
+                <div style="font-size: 9px; color: var(--muted); margin-bottom: 2px;">Status Kejadian (Titik):</div>
+                <div class="legend-item"><span class="legend-dot" style="background: var(--red); box-shadow: 0 0 6px var(--red);"></span> Aktif / Belum Ditangani</div>
+                <div class="legend-item"><span class="legend-dot" style="background: var(--yellow); box-shadow: 0 0 6px var(--yellow);"></span> Dalam Pemulihan</div>
+                <div class="legend-item"><span class="legend-dot" style="background: var(--cyan); box-shadow: 0 0 6px var(--cyan);"></span> Selesai Ditangani</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="analytics-grid">
+        <div class="panel">
+          <div class="panel-header">Tren Kejadian Oil Spill</div>
+          <div class="chart-container"><canvas id="chartTren"></canvas></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header">Kejadian Oil Spill Berdasarkan Penyebab</div>
+          <div class="chart-container"><canvas id="chartPenyebab"></canvas></div>
+        </div>
+      </div>
+
+      <div class="bottom-grid">
+        <div class="panel">
+          <div class="panel-header">Dampak terhadap Ekosistem</div>
+          <div id="ecosystemImpactList" style="padding-top: 10px;"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header">Top 5 Luas Area Tercemar</div>
+          <div class="chart-container"><canvas id="chartTop5"></canvas></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="detailView">
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+      <button class="btn-back" onclick="showMainView()">← Kembali ke Dashboard</button>
+      <div style="font-size: 12px; color: var(--muted);" id="detailIdTag">ID: -</div>
+    </div>
+
+    <!-- JUDUL LOKASI & BADGE STATUS KEJADIAN -->
+    <div class="detail-header-wrap">
+      <div class="detail-location-title" id="detailTitle">Detail Lokasi</div>
+      <span id="detailHeaderBadge" class="badge badge-aktif">AKTIF</span>
+    </div>
+
+    <div class="detail-grid">
+      <div class="panel">
+        <div class="panel-header">Informasi Kejadian</div>
+        
+        <div class="detail-info-grid">
+          <div class="detail-info-block"><label>Tanggal Kejadian</label><value id="detailTanggal">-</value></div>
+          <div class="detail-info-block"><label>Volume Tumpahan</label><value id="detailVolume">-</value></div>
+          <div class="detail-info-block"><label>Luas Tercemar</label><value id="detailLuas">-</value></div>
+          <div class="detail-info-block"><label>Penyebab</label><value id="detailPenyebab">-</value></div>
+          <div class="detail-info-block" style="grid-column: span 2;"><label>Pihak Terkait</label><value id="detailPihak">-</value></div>
+        </div>
+
+        <div class="panel-header">Ekosistem Terdampak (Potensial)</div>
+        <div class="eco-cards-grid">
+          
+          <!-- TERUMBU KARANG CARD -->
+          <div class="eco-card">
+            <div class="eco-card-icon">
+              <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M32 54V28M32 28C28 22 18 20 14 26M32 28C36 22 46 20 50 26M32 38C24 34 16 38 12 44M32 38C40 34 48 38 52 44M22 54V42M42 54V42" stroke="#2fd6e8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="14" cy="24" r="3" fill="#2fd6e8"/>
+                <circle cx="50" cy="24" r="3" fill="#2fd6e8"/>
+                <circle cx="10" cy="44" r="3" fill="#2fd6e8"/>
+                <circle cx="54" cy="44" r="3" fill="#2fd6e8"/>
+              </svg>
+            </div>
+            <div class="eco-card-title">Terumbu Karang</div>
+            <div class="eco-card-status" id="statusCoral">-</div>
+            <div class="eco-card-val-label">Estimasi Area</div>
+            <div class="eco-card-val" id="detailCoral">-</div>
+          </div>
+
+          <!-- PADANG LAMUN CARD -->
+          <div class="eco-card">
+            <div class="eco-card-icon">
+              <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M16 54C16 38 10 26 20 12M32 54C32 32 24 20 36 10M48 54C48 36 40 24 50 14M10 54H54" stroke="#f2994a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="eco-card-title">Padang Lamun</div>
+            <div class="eco-card-status" id="statusSeagrass">-</div>
+            <div class="eco-card-val-label">Estimasi Area</div>
+            <div class="eco-card-val" id="detailSeagrass">-</div>
+          </div>
+
+          <!-- MANGROVE CARD -->
+          <div class="eco-card">
+            <div class="eco-card-icon">
+              <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M32 54V32M32 32C24 22 12 28 14 16C16 4 48 4 50 16C52 28 40 22 32 32ZM32 44C26 48 20 48 14 54M32 44C38 48 44 48 50 54" stroke="#4fd1a5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="eco-card-title">Mangrove</div>
+            <div class="eco-card-status" id="statusMangrove">-</div>
+            <div class="eco-card-val-label">Estimasi Area</div>
+            <div class="eco-card-val" id="detailMangrove">-</div>
+          </div>
+
+        </div>
+
+        <!-- SEKSI PENANGANAN -->
+        <div style="margin-top: 15px;" class="panel-header">Penanganan</div>
+        <div id="detailPenanganan" style="font-size: 11px; color: var(--muted); line-height: 1.4; margin-top: 5px;">-</div>
+
+        <!-- SEKSI UPAYA MITIGASI -->
+        <div style="margin-top: 15px;" class="panel-header">Upaya Mitigasi</div>
+        <div id="detailMitigasiChips" style="margin-top: 6px;"></div>
+        
+        <div style="margin-top: 15px;">
+          <a id="detailLinkBerita" href="#" target="_blank" rel="noopener noreferrer" style="color: var(--cyan); font-size: 11px; text-decoration: underline;">Baca berita di sumber berita ↗</a>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">Peta Detail Lokasi Titik yang Dipilih</div>
+        <div class="map-wrapper">
+          <div id="detailMap"></div>
+          <!-- LEGENDA PETA DETAIL -->
+          <div class="map-legend">
+            <div class="legend-title">Legenda Peta Detail</div>
+            <div class="legend-section">
+              <div style="font-size: 9px; color: var(--muted); margin-bottom: 2px;">Titik Lokasi:</div>
+              <div class="legend-item"><span class="legend-dot" style="background: var(--yellow); box-shadow: 0 0 6px var(--yellow);"></span> Titik Kejadian Oil Spill</div>
+            </div>
+            <div class="legend-section" style="margin-top: 4px;">
+              <div style="font-size: 9px; color: var(--muted); margin-bottom: 2px;">Area Polygon Tercemar:</div>
+              <div class="legend-item"><span class="legend-box" style="background: rgba(239, 91, 91, 0.6); border: 1px solid var(--red);"></span> Area Oil Spill</div>
+              <div class="legend-item"><span class="legend-box" style="background: rgba(47, 214, 232, 0.5); border: 1px solid var(--cyan);"></span> Dampak Terumbu Karang</div>
+              <div class="legend-item"><span class="legend-box" style="background: rgba(242, 153, 74, 0.5); border: 1px solid var(--orange);"></span> Dampak Padang Lamun</div>
+              <div class="legend-item"><span class="legend-box" style="background: rgba(79, 209, 165, 0.5); border: 1px solid var(--green);"></span> Dampak Mangrove</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTGDK6Pxi7J2pkyBH8sZElxFzCt8PjcqgruMQbHvtLBMh6DAWzWvDKpnkoTN7i6GhQtd7mOg_5LGMg2/pub?output=csv';
+
+    const DAFTAR_38_PROVINSI = [
+      "Aceh", "Sumatera Utara", "Sumatera Barat", "Riau", "Kepulauan Riau", "Jambi", 
+      "Bengkulu", "Sumatera Selatan", "Kepulauan Bangka Belitung", "Lampung", 
+      "Banten", "DKI Jakarta", "Jawa Barat", "Jawa Tengah", "DI Yogyakarta", "Jawa Timur", 
+      "Bali", "Nusa Tenggara Barat", "Nusa Tenggara Timur", 
+      "Kalimantan Barat", "Kalimantan Tengah", "Kalimantan Selatan", "Kalimantan Timur", "Kalimantan Utara", 
+      "Sulawesi Utara", "Gorontalo", "Sulawesi Tengah", "Sulawesi Barat", "Sulawesi Selatan", "Sulawesi Tenggara", 
+      "Maluku", "Maluku Utara", 
+      "Papua Barat", "Papua Barat Daya", "Papua", "Papua Tengah", "Papua Pegunungan", "Papua Selatan"
+    ];
+
+    let rawDataset = [];
+    let filteredDataset = [];
+    let mainMap, detailMap;
+    let mainMapMarkers = [];
+    let detailMapLayers = [];
+    let chartTrenObj, chartPenyebabObj, chartTop5Obj;
+
+    function parseNumber(val) {
+      if (val === undefined || val === null || val === '') return 0;
+      let str = String(val).trim().replace(',', '.');
+      let match = str.match(/-?\d+(?:\.\d+)?/);
+      return match ? parseFloat(match[0]) : 0;
+    }
+
+    function parsePolygon(str) {
+      if (!str) return [];
+      const matches = String(str).match(/-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?/g);
+      if (!matches) return [];
+      return matches.map(pair => {
+        let parts = pair.split(',');
+        return [parseFloat(parts[0].trim()), parseFloat(parts[1].trim())];
+      });
+    }
+
+    function parseCSV(text) {
+      const rows = [];
+      let currentRow = [];
+      let currentVal = '';
+      let insideQuote = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        const nextChar = text[i + 1];
+
+        if (char === '"') {
+          if (insideQuote && nextChar === '"') {
+            currentVal += '"';
+            i++;
+          } else {
+            insideQuote = !insideQuote;
+          }
+        } else if (char === ',' && !insideQuote) {
+          currentRow.push(currentVal.trim());
+          currentVal = '';
+        } else if ((char === '\n' || char === '\r') && !insideQuote) {
+          if (char === '\r' && nextChar === '\n') i++;
+          currentRow.push(currentVal.trim());
+          if (currentRow.some(c => c !== '')) rows.push(currentRow);
+          currentRow = [];
+          currentVal = '';
+        } else {
+          currentVal += char;
+        }
+      }
+      if (currentVal !== '' || currentRow.length > 0) {
+        currentRow.push(currentVal.trim());
+        if (currentRow.some(c => c !== '')) rows.push(currentRow);
+      }
+
+      if (rows.length === 0) return [];
+      
+      const rawHeaders = rows[0];
+      const cleanHeaders = rawHeaders.map(h => h.replace(/^\uFEFF/, '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+      
+      return rows.slice(1).map(row => {
+        const obj = {};
+        cleanHeaders.forEach((h, idx) => {
+          obj[h] = (row[idx] || '').trim();
+        });
+        return obj;
+      });
+    }
+
+    function getAttrMatch(r, keywords) {
+      for (let key in r) {
+        for (let kw of keywords) {
+          let cleanKw = kw.toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (key.includes(cleanKw)) {
+            if (r[key] !== undefined && r[key] !== '') {
+              return r[key];
+            }
+          }
+        }
+      }
+      return '';
+    }
+
+    async function initData() {
+      try {
+        const res = await fetch(CSV_URL);
+        const text = await res.text();
+        const rows = parseCSV(text);
+
+        rawDataset = rows.map((r, i) => {
+          const volumeVal = getAttrMatch(r, ['volumecarak', 'volumetumpahan', 'volume']);
+          const luasVal = r['luastercemarha'] || r['luastercemar'] || getAttrMatch(r, ['luastercemarha', 'luastercemar']);
+          
+          const coralVal = getAttrMatch(r, ['luasimpactcoral', 'impactcoral', 'coral']);
+          const seagrassVal = getAttrMatch(r, ['luasimpactseagrass', 'impactseagrass', 'seagrass']);
+          const mangroveVal = getAttrMatch(r, ['luasimpactmangrove', 'impactmangrove', 'mangrove']);
+
+          return {
+            id: getAttrMatch(r, ['no', 'id']) || `OS-2026-00${i+1}`,
+            lokasi: getAttrMatch(r, ['lokasi']) || '-',
+            provinsi: getAttrMatch(r, ['provinsi']) || 'Lainnya',
+            tahun: getAttrMatch(r, ['tahun']) || '2026',
+            tanggal: getAttrMatch(r, ['tanggal']) || '-',
+            lat: parseNumber(getAttrMatch(r, ['latitude', 'lat'])),
+            lng: parseNumber(getAttrMatch(r, ['longtitude', 'longitude', 'lng'])),
+            status: getAttrMatch(r, ['status']) || 'Aktif',
+            penyebab: getAttrMatch(r, ['penyebab']) || 'Lainnya',
+            pihak: getAttrMatch(r, ['pihakterkait', 'pihak']),
+            jenisTumpahan: getAttrMatch(r, ['jenistumpahan']) || '-',
+            rawVolumeText: volumeVal || '-',
+            volume: parseNumber(volumeVal),
+            rawLuasText: luasVal || '-',
+            luasTercemar: parseNumber(luasVal),
+            polyOil: parsePolygon(getAttrMatch(r, ['polygonoilspill', 'polygonoil'])),
+            coralHa: parseNumber(coralVal),
+            polyCoral: parsePolygon(getAttrMatch(r, ['polygonimpactcoral', 'polygoncoral'])),
+            seagrassHa: parseNumber(seagrassVal),
+            polySeagrass: parsePolygon(getAttrMatch(r, ['polygonimpactseagrass', 'polygonseagrass'])),
+            mangroveHa: parseNumber(mangroveVal),
+            polyMangrove: parsePolygon(getAttrMatch(r, ['polygonimpactmangrove', 'polygonmangrove'])),
+            penanganan: getAttrMatch(r, ['penanganan']) || '-',
+            mitigasi: getAttrMatch(r, ['upayamitigasi', 'mitigasi']) || '',
+            linkBerita: getAttrMatch(r, ['linkberita', 'berita']) || ''
+          };
+        });
+
+        filteredDataset = [...rawDataset];
+
+        populateFilterOptions();
+        initMaps();
+        renderDashboard();
+        
+        document.getElementById('loading').style.display = 'none';
+      } catch (err) {
+        console.error("Gagal load data:", err);
+      }
+    }
+
+    function populateFilterOptions() {
+      const tahunSet = new Set(rawDataset.map(d => d.tahun));
+      const selTahun = document.getElementById('filterTahun');
+      const selPenyebab = document.getElementById('filterPenyebab');
+
+      tahunSet.forEach(t => selTahun.innerHTML += `<option value="${t}">${t}</option>`);
+
+      const daftarPenyebab = [
+        "Kapal Karam",
+        "Kapal Kandas/Tabrakan",
+        "Kebocoran Pipa",
+        "Operasional",
+        "Lainnya"
+      ];
+
+      selPenyebab.innerHTML = '<option value="Semua">Semua</option>';
+      daftarPenyebab.forEach(py => {
+        selPenyebab.innerHTML += `<option value="${py}">${py}</option>`;
+      });
+
+      renderProvinsiOptions(DAFTAR_38_PROVINSI);
+    }
+
+    function renderProvinsiOptions(provList) {
+      const selProv = document.getElementById('filterProvinsi');
+      const currentVal = selProv.value;
+      selProv.innerHTML = `<option value="Semua">Semua Provinsi (${DAFTAR_38_PROVINSI.length})</option>`;
+      
+      provList.sort().forEach(p => {
+        selProv.innerHTML += `<option value="${p}">${p}</option>`;
+      });
+
+      if (provList.includes(currentVal)) {
+        selProv.value = currentVal;
+      }
+    }
+
+    function filterProvinsiDropdown() {
+      const query = document.getElementById('searchProvinsi').value.toLowerCase();
+      const filteredProvinces = DAFTAR_38_PROVINSI.filter(p => p.toLowerCase().includes(query));
+      renderProvinsiOptions(filteredProvinces);
+    }
+
+    function applyFilters() {
+      const t = document.getElementById('filterTahun').value;
+      const p = document.getElementById('filterProvinsi').value;
+      const py = document.getElementById('filterPenyebab').value;
+
+      filteredDataset = rawDataset.filter(d => {
+        return (t === 'Semua' || d.tahun === t) &&
+               (p === 'Semua' || d.provinsi.toLowerCase() === p.toLowerCase()) &&
+               (py === 'Semua' || d.penyebab.toLowerCase() === py.toLowerCase());
+      });
+
+      renderDashboard();
+    }
+
+    function resetFilters() {
+      document.getElementById('filterTahun').value = 'Semua';
+      document.getElementById('searchProvinsi').value = '';
+      renderProvinsiOptions(DAFTAR_38_PROVINSI);
+      document.getElementById('filterProvinsi').value = 'Semua';
+      document.getElementById('filterPenyebab').value = 'Semua';
+      applyFilters();
+    }
+
+    function initMaps() {
+      mainMap = L.map('mainMap').setView([-2.5, 118], 5);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri'
+      }).addTo(mainMap);
+
+      detailMap = L.map('detailMap').setView([-2.5, 118], 12);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri'
+      }).addTo(detailMap);
+    }
+
+    function renderDashboard() {
+      renderKPI();
+      renderTable();
+      renderMainMapMarkers();
+      renderCharts();
+      renderEcosystemImpact();
+    }
+
+    function renderKPI() {
+      document.getElementById('kpiIncidents').textContent = filteredDataset.length;
+      const totalVol = filteredDataset.reduce((sum, d) => sum + d.volume, 0);
+      const totalArea = filteredDataset.reduce((sum, d) => sum + d.luasTercemar, 0);
+      
+      document.getElementById('kpiVolume').textContent = totalVol > 0 ? totalVol.toLocaleString('id-ID') + ' m³' : '0 m³';
+      document.getElementById('kpiArea').textContent = totalArea.toLocaleString('id-ID') + ' Ha';
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('incidentTableBody');
+      tbody.innerHTML = '';
+
+      if (filteredDataset.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="3" class="empty-state">
+              ❌ Tidak ada data kejadian oil spill ditemukan.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      filteredDataset.forEach(d => {
+        const statusLower = d.status.toLowerCase();
+        let badgeClass = 'badge-aktif';
+        if (statusLower.includes('dalam pemulihan') || statusLower.includes('pemulihan')) {
+          badgeClass = 'badge-pemulihan';
+        } else if (statusLower.includes('selesai')) {
+          badgeClass = 'badge-selesai';
+        }
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><b>${d.lokasi}</b></td>
+          <td>${d.tanggal}</td>
+          <td><span class="badge ${badgeClass}">${d.status}</span></td>
+        `;
+        tr.onclick = () => openDrillThrough(d.id);
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderMainMapMarkers() {
+      mainMapMarkers.forEach(m => mainMap.removeLayer(m));
+      mainMapMarkers = [];
+
+      filteredDataset.forEach(d => {
+        if (!isNaN(d.lat) && !isNaN(d.lng) && d.lat !== 0 && d.lng !== 0) {
+          const statusLower = d.status.toLowerCase();
+          let markerColorClass = 'marker-aktif';
+
+          if (statusLower.includes('dalam pemulihan') || statusLower.includes('pemulihan')) {
+            markerColorClass = 'marker-pemulihan';
+          } else if (statusLower.includes('selesai')) {
+            markerColorClass = 'marker-selesai';
+          }
+
+          const customIcon = L.divIcon({
+            className: '',
+            html: `<div class="pulse-marker ${markerColorClass}"></div>`,
+            iconSize: [14, 14],
+            iconAnchor: [7, 7]
+          });
+
+          const marker = L.marker([d.lat, d.lng], { icon: customIcon }).addTo(mainMap);
+          marker.bindPopup(`
+            <b>${d.lokasi}</b><br>
+            Tanggal: ${d.tanggal}<br>
+            Status: <b>${d.status}</b><br><br>
+            <button style="background:#2fd6e8; border:none; padding:4px 8px; border-radius:4px; font-weight:bold; cursor:pointer;" onclick="openDrillThrough('${d.id}')">Lihat Detail →</button>
+          `);
+          mainMapMarkers.push(marker);
+        }
+      });
+    }
+
+    function renderCharts() {
+      const trenMap = {};
+      filteredDataset.forEach(d => trenMap[d.tahun] = (trenMap[d.tahun] || 0) + 1);
+      const years = Object.keys(trenMap).sort();
+      const yearCounts = years.map(y => trenMap[y]);
+
+      if (chartTrenObj) chartTrenObj.destroy();
+      chartTrenObj = new Chart(document.getElementById('chartTren'), {
+        type: 'line',
+        data: {
+          labels: years.length ? years : ['Tidak ada data'],
+          datasets: [{ label: 'Kejadian', data: yearCounts.length ? yearCounts : [0], borderColor: '#2fd6e8', backgroundColor: 'rgba(47,214,232,0.1)', fill: true, tension: 0.3 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+
+      const penyebabMap = {};
+      filteredDataset.forEach(d => penyebabMap[d.penyebab] = (penyebabMap[d.penyebab] || 0) + 1);
+      const penyebabLabels = Object.keys(penyebabMap);
+      const penyebabValues = Object.values(penyebabMap);
+
+      if (chartPenyebabObj) chartPenyebabObj.destroy();
+      chartPenyebabObj = new Chart(document.getElementById('chartPenyebab'), {
+        type: 'doughnut',
+        data: {
+          labels: penyebabLabels.length ? penyebabLabels : ['Kosong'],
+          datasets: [{ data: penyebabValues.length ? penyebabValues : [1], backgroundColor: penyebabLabels.length ? ['#ef5b5b', '#e8c547', '#f2994a', '#2fd6e8', '#4fd1a5'] : ['#1a2b37'] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+
+      const top5 = [...filteredDataset].sort((a,b) => b.luasTercemar - a.luasTercemar).slice(0,5);
+
+      if (chartTop5Obj) chartTop5Obj.destroy();
+      chartTop5Obj = new Chart(document.getElementById('chartTop5'), {
+        type: 'bar',
+        data: {
+          labels: top5.length ? top5.map(d => d.lokasi.substring(0, 15) + '...') : ['Tidak ada data'],
+          datasets: [{ label: 'Luas (Ha)', data: top5.length ? top5.map(d => d.luasTercemar) : [0], backgroundColor: '#ef5b5b' }]
+        },
+        options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+    }
+
+    function renderEcosystemImpact() {
+      const totalIncidents = filteredDataset.length;
+      const coralIncidents = filteredDataset.filter(d => d.coralHa > 0).length;
+      const seagrassIncidents = filteredDataset.filter(d => d.seagrassHa > 0).length;
+      const mangroveIncidents = filteredDataset.filter(d => d.mangroveHa > 0).length;
+
+      const coralPct = totalIncidents > 0 ? Math.round((coralIncidents / totalIncidents) * 100) : 0;
+      const seagrassPct = totalIncidents > 0 ? Math.round((seagrassIncidents / totalIncidents) * 100) : 0;
+      const mangrovePct = totalIncidents > 0 ? Math.round((mangroveIncidents / totalIncidents) * 100) : 0;
+
+      const container = document.getElementById('ecosystemImpactList');
+      container.innerHTML = `
+        <div class="progress-item">
+          <div class="progress-info">
+            <div class="progress-label-wrap">
+              <svg width="16" height="16" viewBox="0 0 64 64" fill="none"><path d="M32 54V28M32 28C28 22 18 20 14 26M32 28C36 22 46 20 50 26" stroke="#2fd6e8" stroke-width="6" stroke-linecap="round"/></svg>
+              <span>Terumbu Karang</span>
+            </div>
+            <span>${coralIncidents} Kejadian (${coralPct}%)</span>
+          </div>
+          <div class="progress-bar-bg"><div class="progress-bar-fill" style="width: ${coralPct}%; background: var(--cyan);"></div></div>
+        </div>
+        <div class="progress-item">
+          <div class="progress-info">
+            <div class="progress-label-wrap">
+              <svg width="16" height="16" viewBox="0 0 64 64" fill="none"><path d="M16 54C16 38 10 26 20 12M32 54C32 32 24 20 36 10" stroke="#f2994a" stroke-width="6" stroke-linecap="round"/></svg>
+              <span>Padang Lamun</span>
+            </div>
+            <span>${seagrassIncidents} Kejadian (${seagrassPct}%)</span>
+          </div>
+          <div class="progress-bar-bg"><div class="progress-bar-fill" style="width: ${seagrassPct}%; background: var(--orange);"></div></div>
+        </div>
+        <div class="progress-item">
+          <div class="progress-info">
+            <div class="progress-label-wrap">
+              <svg width="16" height="16" viewBox="0 0 64 64" fill="none"><path d="M32 54V32M32 32C24 22 12 28 14 16C16 4 48 4 50 16" stroke="#4fd1a5" stroke-width="6" stroke-linecap="round"/></svg>
+              <span>Mangrove</span>
+            </div>
+            <span>${mangroveIncidents} Kejadian (${mangrovePct}%)</span>
+          </div>
+          <div class="progress-bar-bg"><div class="progress-bar-fill" style="width: ${mangrovePct}%; background: var(--green);"></div></div>
+        </div>
+      `;
+    }
+
+    function openDrillThrough(id) {
+      const item = rawDataset.find(d => String(d.id) === String(id));
+      if (!item) return;
+
+      document.getElementById('mainView').style.display = 'none';
+      document.getElementById('detailView').style.display = 'flex';
+
+      document.getElementById('detailIdTag').textContent = `ID: ${item.id}`;
+      document.getElementById('detailTitle').textContent = item.lokasi;
+
+      const statusLower = item.status.toLowerCase();
+      const badgeElem = document.getElementById('detailHeaderBadge');
+      badgeElem.textContent = item.status.toUpperCase();
+      if (statusLower.includes('dalam pemulihan') || statusLower.includes('pemulihan')) {
+        badgeElem.className = 'badge badge-pemulihan';
+      } else if (statusLower.includes('selesai')) {
+        badgeElem.className = 'badge badge-selesai';
+      } else {
+        badgeElem.className = 'badge badge-aktif';
+      }
+
+      document.getElementById('detailTanggal').textContent = item.tanggal;
+      document.getElementById('detailPenyebab').textContent = item.penyebab;
+      document.getElementById('detailPihak').textContent = item.pihak || '-';
+
+      document.getElementById('detailVolume').textContent = (item.rawVolumeText && item.rawVolumeText !== '-') ? item.rawVolumeText : (item.volume > 0 ? item.volume + ' m³' : '-');
+      document.getElementById('detailLuas').textContent = (item.rawLuasText && item.rawLuasText !== '-') ? item.rawLuasText : (item.luasTercemar > 0 ? item.luasTercemar + ' Ha' : '-');
+
+      document.getElementById('statusCoral').textContent = item.coralHa > 0 ? 'Terdampak' : 'Tidak Terdampak';
+      document.getElementById('statusCoral').className = item.coralHa > 0 ? 'eco-card-status status-red' : 'eco-card-status status-green';
+      document.getElementById('detailCoral').textContent = item.coralHa > 0 ? item.coralHa.toLocaleString('id-ID') + ' Ha' : '0 Ha';
+
+      document.getElementById('statusSeagrass').textContent = item.seagrassHa > 0 ? 'Terdampak' : 'Tidak Terdampak';
+      document.getElementById('statusSeagrass').className = item.seagrassHa > 0 ? 'eco-card-status status-red' : 'eco-card-status status-green';
+      document.getElementById('detailSeagrass').textContent = item.seagrassHa > 0 ? item.seagrassHa.toLocaleString('id-ID') + ' Ha' : '0 Ha';
+
+      document.getElementById('statusMangrove').textContent = item.mangroveHa > 0 ? 'Terdampak' : 'Tidak Terdampak';
+      document.getElementById('statusMangrove').className = item.mangroveHa > 0 ? 'eco-card-status status-red' : 'eco-card-status status-green';
+      document.getElementById('detailMangrove').textContent = item.mangroveHa > 0 ? item.mangroveHa.toLocaleString('id-ID') + ' Ha' : '0 Ha';
+
+      // TEKS DETAIL PENANGANAN
+      document.getElementById('detailPenanganan').textContent = item.penanganan || '-';
+      
+      // LABELS/CHIPS UPAYA MITIGASI
+      const chipsContainer = document.getElementById('detailMitigasiChips');
+      chipsContainer.innerHTML = '';
+      if (item.mitigasi) {
+        item.mitigasi.split(',').forEach(m => {
+          if (m.trim()) {
+            chipsContainer.innerHTML += `<span class="mitigation-chip">✓ ${m.trim()}</span>`;
+          }
+        });
+      } else {
+        chipsContainer.innerHTML = '<span style="font-size: 11px; color: var(--muted);">-</span>';
+      }
+
+      const linkElem = document.getElementById('detailLinkBerita');
+      let rawUrl = String(item.linkBerita).trim();
+      if (rawUrl && rawUrl !== '-' && rawUrl !== '#') {
+        if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
+          rawUrl = 'https://' + rawUrl;
+        }
+        linkElem.href = rawUrl;
+        linkElem.style.display = 'inline';
+        linkElem.textContent = 'Baca berita di sumber berita ↗';
+      } else {
+        linkElem.style.display = 'none';
+      }
+
+      // UPDATE DETAIL MAP
+      setTimeout(() => {
+        detailMap.invalidateSize();
+        if (!isNaN(item.lat) && !isNaN(item.lng) && item.lat !== 0) {
+          detailMap.setView([item.lat, item.lng], 13);
+        }
+
+        detailMapLayers.forEach(l => detailMap.removeLayer(l));
+        detailMapLayers = [];
+
+        if (!isNaN(item.lat) && !isNaN(item.lng) && item.lat !== 0) {
+          const dotIcon = L.divIcon({
+            className: '',
+            html: `<div class="detail-dot-marker"></div>`,
+            iconSize: [14, 14],
+            iconAnchor: [7, 7]
+          });
+          const m = L.marker([item.lat, item.lng], { icon: dotIcon }).addTo(detailMap).bindPopup(`<b>${item.lokasi}</b>`);
+          detailMapLayers.push(m);
+        }
+
+        if (item.polyOil.length > 2) {
+          const poly = L.polygon(item.polyOil, { color: '#ef5b5b', fillColor: '#ef5b5b', fillOpacity: 0.5 }).addTo(detailMap);
+          detailMapLayers.push(poly);
+        }
+        if (item.polyCoral.length > 2) {
+          const poly = L.polygon(item.polyCoral, { color: '#2fd6e8', fillColor: '#2fd6e8', fillOpacity: 0.4 }).addTo(detailMap);
+          detailMapLayers.push(poly);
+        }
+        if (item.polySeagrass.length > 2) {
+          const poly = L.polygon(item.polySeagrass, { color: '#f2994a', fillColor: '#f2994a', fillOpacity: 0.4 }).addTo(detailMap);
+          detailMapLayers.push(poly);
+        }
+        if (item.polyMangrove.length > 2) {
+          const poly = L.polygon(item.polyMangrove, { color: '#4fd1a5', fillColor: '#4fd1a5', fillOpacity: 0.4 }).addTo(detailMap);
+          detailMapLayers.push(poly);
+        }
+      }, 200);
+    }
+
+    function showMainView() {
+      document.getElementById('detailView').style.display = 'none';
+      document.getElementById('mainView').style.display = 'block';
+      setTimeout(() => mainMap.invalidateSize(), 200);
+    }
+
+    window.onload = initData;
+  </script>
+</body>
+</html>
